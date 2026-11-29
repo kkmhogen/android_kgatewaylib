@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">KGateway Lib Demo</string>
+    <string name="add_device">Add device</string>
+    <string name="start_ble_scan">Start BLE Scan</string>
+    <string name="stop_ble_scan">Stop BLE Scan</string>
+    <string name="wifi_ssid">Wi-Fi SSID</string>
+    <string name="wifi_password">Wi-Fi password</string>
+    <string name="network_type">Network type</string>
+    <string name="ble_configurable">BLE Configurable</string>
+    <string name="enter_password">Enter device password</string>
+    <string name="password_hint">Device password</string>
+    <string name="ok">OK</string>
+    <string name="cancel">Cancel</string>
+    <string name="connect_hint">Please short-press the device button to enter BLE connectable advertising, then tap OK to connect.</string>
+    <string name="wrong_password">Wrong password. Please try again.</string>
+    <string name="add_success">Device added. Please wait for the device to reboot.</string>
+    <string name="connecting">Connecting…</string>
+    <string name="config_mqtt">Configure MQTT</string>
+    <string name="config_http">Configure HTTP</string>
+    <string name="config_cert">Configure certificate</string>
+    <string name="reboot_device">Reboot device</string>
+    <string name="wifi_upgrade">Wi-Fi firmware upgrade</string>
+    <string name="send">Send</string>
+    <string name="need_reboot">This change requires a reboot to take effect. Reboot now?</string>
+    <string name="reboot">Reboot</string>
+    <string name="later">Later</string>
+    <string name="empty_list">No devices yet. Tap Add device to provision a gateway.</string>
+    <string-array name="network_types">
+        <item>Wi-Fi</item>
+        <item>Ethernet</item>
+        <item>LTE (reserved)</item>
+    </string-array>
+    <string-array name="cert_types">
+        <item>ROOT CA</item>
+        <item>Client CA</item>
+        <item>Client Key</item>
+    </string-array>
+</resources>

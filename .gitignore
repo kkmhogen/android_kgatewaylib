@@ -1,0 +1,24 @@
+*.iml
+.gradle/
+/local.properties
+/.idea/
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+*.apk
+*.ap_
+*.aab
+**/build/
+# Internal protocol / design docs — never publish
+doc/
+tools/__pycache__/
+tools/jdk17/
+tools/ui.xml
+tools/ble_logcat.txt
+tools/*.xml
+tools/phone_screen*.png
+tools/strip_legacy.py
+tools/parse_ui.py
+*.log

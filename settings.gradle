@@ -1,0 +1,3 @@
+include ':kgatewaylib'
+include ':app'
+rootProject.name = "android_kgatewaylib"

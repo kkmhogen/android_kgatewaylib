@@ -71,6 +71,18 @@ public class DeviceStore {
         return null;
     }
 
+    /** Remove a device from local storage by Wi-Fi MAC. */
+    public void removeByWifiMac(String wifiMac) {
+        String key = normalize(wifiMac);
+        List<DeviceRecord> list = loadAll();
+        for (int i = list.size() - 1; i >= 0; i--) {
+            if (normalize(list.get(i).wifiMac).equals(key)) {
+                list.remove(i);
+            }
+        }
+        saveAll(list);
+    }
+
     public static String normalize(String mac) {
         if (mac == null) {
             return "";

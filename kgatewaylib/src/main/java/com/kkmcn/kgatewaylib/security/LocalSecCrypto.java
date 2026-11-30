@@ -16,21 +16,23 @@ import javax.crypto.spec.PBEKeySpec;
 import javax.crypto.spec.SecretKeySpec;
 
 /**
- * 本地配置通道的密码学原语，与固件 main/local_sec.c 对齐。
+ * Cryptographic primitives for the local configuration channel,
+ * aligned with firmware {@code main/local_sec.c}.
  *
  * <pre>
- * AES_KEY = PBKDF2-HMAC-SHA256(口令文本的 UTF-8 字节, salt, 10000)[0..15]
- * 外壳     = {"iv":..,"ct":..,"tag":..}   标准 Base64，无换行
- * AAD      = "req|ble|1" 或 "resp|ble|1"
+ * AES_KEY = PBKDF2-HMAC-SHA256(password UTF-8 bytes, salt, 10000)[0..15]
+ * Envelope = {"iv":..,"ct":..,"tag":..}   standard Base64, no line wraps
+ * AAD      = "req|ble|1" or "resp|ble|1"
  * </pre>
  *
- * 注意：口令是二维码上那串 Base64 <b>文本本身</b>，不是它解码后的 16 字节。
+ * Note: the password is the UTF-8 string itself (e.g. the label / QR text),
+ * not a Base64-decoded 16-byte key.
  */
 public final class LocalSecCrypto {
 
-    /** 与固件 SEC_PBKDF2_ITERS 一致。 */
+    /** Matches firmware {@code SEC_PBKDF2_ITERS}. */
     public static final int PBKDF2_ITERATIONS = 10000;
-    /** 与固件 SEC_PROTO 一致。 */
+    /** Matches firmware {@code SEC_PROTO}. */
     public static final int PROTO_VERSION = 1;
 
     public static final int KEY_LEN = 16;
@@ -39,14 +41,14 @@ public final class LocalSecCrypto {
     public static final int TAG_BITS = 128;
     public static final int TAG_LEN = 16;
 
-    /** fkey 分区未烧录时设备使用的默认出厂口令（16 个 ASCII 字符 '0'）。 */
+    /** Default factory password when the fkey partition is empty (16 ASCII '0' chars). */
     public static final String DEFAULT_PASSWORD = "0000000000000000";
 
-    /** 固件 SEC_ERR_FAIL。鉴权或口令失败。 */
+    /** Firmware {@code SEC_ERR_FAIL}. Auth / password failure. */
     public static final int ERR_AUTH_FAIL = 131;
-    /** 固件 SEC_ERR_BUSY。已有其它对端占用配置窗。 */
+    /** Firmware {@code SEC_ERR_BUSY}. Another peer holds the config window. */
     public static final int ERR_BUSY = 132;
-    /** 固件 SEC_ERR_WIN_CLOSED。配置窗口已关闭或已超时，命令未执行。 */
+    /** Firmware {@code SEC_ERR_WIN_CLOSED}. Config window closed or timed out; command not run. */
     public static final int ERR_WIN_CLOSED = 133;
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
@@ -54,7 +56,7 @@ public final class LocalSecCrypto {
     private LocalSecCrypto() {
     }
 
-    /** 口令字符串 → AES-128 密钥。失败抛 GeneralSecurityException。 */
+    /** Derive an AES-128 key from the password string. Throws on failure. */
     public static byte[] deriveKey(String password, byte[] salt) throws GeneralSecurityException {
         if (password == null || password.isEmpty()) {
             throw new GeneralSecurityException("password empty");
@@ -78,9 +80,10 @@ public final class LocalSecCrypto {
     }
 
     /**
-     * 加密并封装成外壳 JSON。
+     * Encrypt plaintext and wrap it as an envelope JSON object.
      *
-     * @param aad 附加认证数据，请求为 "req|ble|1"，应答为 "resp|ble|1"
+     * @param aad additional authenticated data; request uses {@code "req|ble|1"},
+     *            response uses {@code "resp|ble|1"}
      */
     public static JSONObject encrypt(byte[] key, String plain, String aad)
             throws GeneralSecurityException, JSONException {
@@ -91,7 +94,7 @@ public final class LocalSecCrypto {
         cipher.updateAAD(aad.getBytes(StandardCharsets.UTF_8));
         byte[] sealed = cipher.doFinal(plain.getBytes(StandardCharsets.UTF_8));
 
-        // JCE 把 tag 附在密文尾部，固件要求分离传输。
+        // JCE appends the tag to the ciphertext; firmware expects them separated.
         int ctLen = sealed.length - TAG_LEN;
         if (ctLen < 0) {
             throw new GeneralSecurityException("sealed too short");
@@ -108,7 +111,7 @@ public final class LocalSecCrypto {
         return env;
     }
 
-    /** 解开外壳 JSON，返回明文字符串。tag 不匹配抛 AEADBadTagException。 */
+    /** Unwrap an envelope JSON and return plaintext. Throws {@link javax.crypto.AEADBadTagException} on tag mismatch. */
     public static String decrypt(byte[] key, JSONObject env, String aad)
             throws GeneralSecurityException, JSONException {
         byte[] iv = unb64(env.getString("iv"));
@@ -146,7 +149,10 @@ public final class LocalSecCrypto {
         return (request ? "req" : "resp") + "|" + channel + "|" + PROTO_VERSION;
     }
 
-    /** 密钥指纹：SHA-256(key) 前 4 字节的十六进制，与固件日志 "fp:" 比对。不得打印密钥本身。 */
+    /**
+     * Key fingerprint: first 4 bytes of SHA-256(key) as hex, for matching firmware
+     * {@code fp:} logs. Never log the raw key.
+     */
     public static String keyFingerprint(byte[] key) {
         if (key == null) {
             return "null";

@@ -11,10 +11,11 @@ import java.security.GeneralSecurityException;
 import javax.crypto.AEADBadTagException;
 
 /**
- * 一台网关的本地安全会话，负责 hello → auth → 加密命令的握手与序号管理。
+ * Per-gateway local-security session: hello → auth → encrypted commands,
+ * including sequence / window management.
  *
- * <p>对上层暴露「发一段明文 JSON，收一段明文 JSON」的接口，加解密都在内部完成，
- * 因此各配置页面无需改动业务逻辑。
+ * <p>Exposes a plaintext-JSON in / plaintext-JSON out API; encryption is handled
+ * internally so callers do not need to change business logic.
  *
  * <p>Requires encrypted firmware ({@code proto=1}). Legacy plaintext firmware is not supported.
  */
@@ -22,13 +23,13 @@ public class LocalSecSession {
 
     private static final String TAG = "LocalSecSession";
 
-    /** 会话状态。 */
+    /** Session state. */
     public enum State {
-        /** 尚未握手，首次发送时先做 hello。 */
+        /** Not handshake yet; first send starts hello. */
         NEW,
-        /** hello 进行中。 */
+        /** hello in progress. */
         HELLO_SENT,
-        /** auth 进行中。 */
+        /** auth in progress. */
         AUTH_SENT,
         /** Ready for AES-GCM commands. */
         SECURED,
@@ -36,16 +37,16 @@ public class LocalSecSession {
         FAILED
     }
 
-    /** 向上层回传结果的接口。实现方需保证回调在主线程或自身约定的线程。 */
+    /** Result callback. Implementations should dispatch on the main thread or their own contract. */
     public interface Response {
         void onResponse(boolean success, JSONObject plainJson, LocalSecError error);
     }
 
-    /** 把一段（明文或密文外壳）JSON 交给设备并取回应答。由 KGatewayDevice 实现。 */
+    /** Send a plaintext or envelope JSON to the device and return the raw response. Implemented by KGatewayDevice. */
     public interface Transport {
         /**
-         * @param payload      待发送的 JSON 文本（已由其上层决定是否需要加密）
-         * @param callback     收到应答后回调，responseBody 是设备返回的原始文本
+         * @param payload  JSON text to send (caller decides whether it is already encrypted)
+         * @param callback invoked with the raw response body from the device
          */
         void send(String payload, TransportCallback callback);
     }
@@ -63,18 +64,18 @@ public class LocalSecSession {
     private byte[] mSalt;
     private String mWin;
     private int mSeq = 1;
-    /** hello 应答里的外置蓝牙版本，例如 v01.05。没有该字段时保持 null。 */
+    /** External BLE version from hello (e.g. v01.05). Remains null if absent. */
     private String mBleVersion;
 
-    /** 握手期间暂存的业务请求。 */
+    /** Business request held during handshake. */
     private JSONObject mPendingMsg;
     private Response mPendingResponse;
-    /** 握手或上一条命令还没结束时暂存的一条业务命令。空闲后自动发出。 */
+    /** One queued business command while handshake / previous command is busy; sent when idle. */
     private JSONObject mQueuedMsg;
     private Response mQueuedResponse;
-    /** 已有业务命令在收发中。串行化，避免多条命令交叠。 */
+    /** A business command is in flight. Serialized to avoid overlapping commands. */
     private boolean mBusy;
-    /** 本条用户命令已经因 133 自动重握手过一次。 */
+    /** This user command already retried handshake once after error 133. */
     private boolean mWindowRetry;
 
     public LocalSecSession(Transport transport) {
@@ -90,7 +91,7 @@ public class LocalSecSession {
         return mChannel;
     }
 
-    /** 最近一次 hello 应答中的 ble_ver。未携带时返回 null。 */
+    /** ble_ver from the last hello response, or null if not present. */
     public String getBleVersion() {
         return mBleVersion;
     }
@@ -100,9 +101,10 @@ public class LocalSecSession {
     }
 
     /**
-     * 设置口令。传 null 表示回退到「按 MAC 查询凭据库」。
+     * Set the password. Pass null to clear (callers should supply a password before use).
      *
-     * <p>只有口令真的变化时才重置会话，避免同一连接内每条命令都重新握手。
+     * <p>The session resets only when the password actually changes, so repeated
+     * commands on the same connection do not re-handshake.
      */
     public void setPassword(String password) {
         if (password == null ? mPassword == null : password.equals(mPassword)) {
@@ -145,8 +147,9 @@ public class LocalSecSession {
     }
 
     /**
-     * 结束命令已经加密发出后调用：丢掉窗号，下次业务命令重新握手。
-     * 密钥先留着，让还在路上的应答能解密。
+     * Call after an endCfg command has been encrypted and sent: drop the window
+     * so the next business command re-handshakes. Keep the key briefly so an
+     * in-flight response can still be decrypted.
      */
     public void releaseWindow() {
         mWin = null;
@@ -155,7 +158,7 @@ public class LocalSecSession {
         }
     }
 
-    /** 断开连接后调用：窗号作废，下次需重新 hello。 */
+    /** Call after disconnect: invalidate the window; next use needs hello again. */
     public void reset() {
         Response queued = mQueuedResponse;
         mQueuedMsg = null;
@@ -167,7 +170,7 @@ public class LocalSecSession {
         }
     }
 
-    /** 清密钥和在途标记，保留已经排队的下一条命令。 */
+    /** Clear crypto state and in-flight markers; keep any already-queued next command. */
     private void clearCrypto() {
         mState = State.NEW;
         mKey = null;
@@ -180,7 +183,7 @@ public class LocalSecSession {
         mBleVersion = null;
     }
 
-    /** 握手中，或上一条命令还没回来。此时再 submit 会排队，而不是立刻失败。 */
+    /** True while handshaking or waiting for a response; further submit() calls are queued. */
     public boolean isBusy() {
         return mBusy
                 || mState == State.HELLO_SENT
@@ -193,10 +196,10 @@ public class LocalSecSession {
     }
 
     /**
-     * 发送一条业务命令。必要时先自动完成握手。
+     * Send a business command. Completes handshake automatically when needed.
      *
-     * @param msg      明文业务 JSON（seq 字段会被会话统一改写，调用方无需维护）
-     * @param response 结果回调，plainJson 为解密后的业务应答
+     * @param msg      plaintext business JSON ({@code seq} is rewritten by the session)
+     * @param response callback with the decrypted business response
      */
     public void submit(JSONObject msg, Response response) {
         mWindowRetry = false;
@@ -210,7 +213,7 @@ public class LocalSecSession {
                     new LocalSecError(LocalSecCrypto.ERR_AUTH_FAIL, "no password for this device"));
             return;
         }
-        // 握手或上一条命令还没结束：只保留最新的一条，空闲后自动发出。
+        // Handshake or previous command still busy: keep only the latest and send when idle.
         if (mState == State.HELLO_SENT || mState == State.AUTH_SENT || mBusy) {
             enqueue(msg, response);
             return;
@@ -220,14 +223,14 @@ public class LocalSecSession {
             return;
         }
 
-        // NEW：先握手。
+        // NEW: handshake first.
         mPendingMsg = msg;
         mPendingResponse = response;
         startHello();
     }
 
     /**
-     * 只做 hello → auth，不发送业务命令。
+     * Run hello → auth only, without sending a business command.
      * On success the session stays SECURED.
      * Used after GATT connect to detect wrong passwords early.
      */
@@ -256,7 +259,7 @@ public class LocalSecSession {
         startHello();
     }
 
-    // ---------------------------------------------------------------- 握手
+    // ---------------------------------------------------------------- handshake
 
     private void startHello() {
         mState = State.HELLO_SENT;
@@ -330,7 +333,7 @@ public class LocalSecSession {
         sendAuth(nonce);
     }
 
-    /** 外置蓝牙版本只在 hello 里出现。空字符串表示固件未带该字段，不覆盖已有值。 */
+    /** External BLE version appears only in hello. Empty string means absent; do not overwrite. */
     private void captureBleVersion(JSONObject rsp) {
         String ver = rsp.optString("ble_ver", "");
         if (!ver.isEmpty()) {
@@ -392,7 +395,7 @@ public class LocalSecSession {
         try {
             plain = decryptResponse(body);
         } catch (AEADBadTagException e) {
-            // 口令错误会走这里。
+            // Wrong password typically lands here.
             failPending("auth tag mismatch, wrong password?", LocalSecCrypto.ERR_AUTH_FAIL);
             return;
         } catch (GeneralSecurityException | JSONException e) {
@@ -416,7 +419,7 @@ public class LocalSecSession {
         flushPending();
     }
 
-    // ------------------------------------------------------------ 业务命令
+    // ------------------------------------------------------------ business commands
 
     private void flushPending() {
         JSONObject msg = mPendingMsg;
@@ -441,7 +444,7 @@ public class LocalSecSession {
         int seq = mSeq++;
         JSONObject inner = new JSONObject();
         try {
-            // 复制业务字段，写入本窗口的 win 与递增 seq。
+            // Copy business fields, then set this window win and increasing seq.
             java.util.Iterator<String> keys = msg.keys();
             while (keys.hasNext()) {
                 String k = keys.next();
@@ -532,7 +535,7 @@ public class LocalSecSession {
         return out;
     }
 
-    /** 设备的明文应答（忙、错误码）只含 msg/code/seq，可以打印；密文外壳只打印长度。 */
+    /** Plaintext device replies (busy/error) may be logged; envelopes log length only. */
     private static void logIfPlaintext(String what, String body) {
         if (body == null) {
             Log.w(TAG, what + " rsp: null");
@@ -566,7 +569,7 @@ public class LocalSecSession {
         failQueued(errCode, reason);
     }
 
-    /** 会话正忙时只保留最新一条，被替换的那条立刻回调，避免按钮一直停着。 */
+    /** While busy keep only the newest queued command; the replaced one fails immediately. */
     private void enqueue(JSONObject msg, Response response) {
         Response prev = mQueuedResponse;
         mQueuedMsg = msg;

@@ -2,6 +2,7 @@ package com.kkmcn.kgatewaylib.demo;
 
 import android.app.AlertDialog;
 import android.app.ProgressDialog;
+import android.content.Intent;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.widget.ArrayAdapter;
@@ -91,14 +92,7 @@ public class CertConfigActivity extends AppCompatActivity {
                         new AlertDialog.Builder(this)
                                 .setMessage(R.string.need_reboot)
                                 .setNegativeButton(R.string.later, null)
-                                .setPositiveButton(R.string.reboot, (d, w) -> {
-                                    try {
-                                        JSONObject reboot = new JSONObject();
-                                        reboot.put("msg", "reboot");
-                                        device.startConfig(reboot, null);
-                                    } catch (Exception ignored) {
-                                    }
-                                })
+                                .setPositiveButton(R.string.reboot, (d, w) -> sendRebootAndClose(device))
                                 .show();
                     } else {
                         Toast.makeText(this, "Certificate sent", Toast.LENGTH_SHORT).show();
@@ -109,6 +103,47 @@ public class CertConfigActivity extends AppCompatActivity {
             }));
         } catch (Exception e) {
             Toast.makeText(this, "Build cert JSON failed", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void sendRebootAndClose(KGatewayDevice device) {
+        try {
+            JSONObject reboot = new JSONObject();
+            reboot.put("msg", "reboot");
+            showProgress("Sending…");
+            device.startConfig(reboot, (ok, data, error) -> runOnUiThread(() -> {
+                hideProgress();
+                if (isFinishing()) {
+                    return;
+                }
+                if (!ok || data == null) {
+                    Toast.makeText(this, "Reboot command failed", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                try {
+                    JSONObject rsp = new JSONObject(new String(data, StandardCharsets.UTF_8));
+                    if (rsp.optInt("code", -1) != 0) {
+                        Toast.makeText(this, "Error code=" + rsp.optInt("code"), Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    Toast.makeText(this, R.string.reboot_sent_closing, Toast.LENGTH_SHORT).show();
+                    try {
+                        device.disconnect();
+                    } catch (Exception ignored) {
+                    }
+                    DemoSession.device = null;
+                    DemoSession.lastGetPara = null;
+                    // Close cert + device config pages; BLE will drop while the gateway reboots.
+                    Intent intent = new Intent(this, MainActivity.class);
+                    intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                    startActivity(intent);
+                    finish();
+                } catch (Exception e) {
+                    Toast.makeText(this, "Invalid response", Toast.LENGTH_LONG).show();
+                }
+            }));
+        } catch (Exception e) {
+            Toast.makeText(this, "Build reboot JSON failed", Toast.LENGTH_SHORT).show();
         }
     }
 

@@ -40,6 +40,7 @@ import java.util.Map;
 public class AddDeviceActivity extends AppCompatActivity implements KGatewayMgr.KGatewayMgrDelegate {
     private Spinner networkSpinner;
     private EditText editSsid;
+    private View layoutWifiPassword;
     private EditText editWifiPassword;
     private Button btnScan;
     private KGatewayMgr mgr;
@@ -63,6 +64,7 @@ public class AddDeviceActivity extends AppCompatActivity implements KGatewayMgr.
         store = new DeviceStore(this);
         networkSpinner = findViewById(R.id.spinner_network);
         editSsid = findViewById(R.id.edit_ssid);
+        layoutWifiPassword = findViewById(R.id.layout_wifi_password);
         editWifiPassword = findViewById(R.id.edit_wifi_password);
         // Lab Wi-Fi used for BLE provision测试 (do not put seq here; LocalSecSession assigns it).
         editSsid.setText("WiFi_2G_Test");
@@ -78,7 +80,7 @@ public class AddDeviceActivity extends AppCompatActivity implements KGatewayMgr.
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
                 boolean wifi = position == 0;
                 editSsid.setVisibility(wifi ? View.VISIBLE : View.GONE);
-                editWifiPassword.setVisibility(wifi ? View.VISIBLE : View.GONE);
+                layoutWifiPassword.setVisibility(wifi ? View.VISIBLE : View.GONE);
             }
 
             @Override
@@ -248,7 +250,7 @@ public class AddDeviceActivity extends AppCompatActivity implements KGatewayMgr.
                     if (!TextUtils.isEmpty(bleVer)) {
                         record.bleVersion = bleVer;
                     }
-                    record.ipAddress = "0.0.0.0";
+//                    record.ipAddress = "0.0.0.0";
                     store.upsert(record);
 
                     device.disconnect();

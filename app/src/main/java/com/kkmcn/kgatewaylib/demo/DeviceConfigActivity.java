@@ -48,6 +48,7 @@ public class DeviceConfigActivity extends AppCompatActivity {
                 startActivity(new Intent(this, CertConfigActivity.class)));
         findViewById(R.id.btn_reboot).setOnClickListener(v -> sendReboot());
         findViewById(R.id.btn_upgrade).setOnClickListener(v -> sendUpgrade());
+        findViewById(R.id.btn_reset_config).setOnClickListener(v -> confirmResetConfiguration());
     }
 
     @Override
@@ -113,7 +114,7 @@ public class DeviceConfigActivity extends AppCompatActivity {
             JSONObject mqtt = new JSONObject();
             mqtt.put("mhost", "api.kkmiot.com");
             mqtt.put("mport", 61613);
-            mqtt.put("publish_topic", "kbeacon/mydevice{mac}");
+            mqtt.put("publish_topic", "kbeacon/mydevice/{mac}");
             mqtt.put("client_id", "{mac}");
             mqtt.put("musername", "kkmtest");
             mqtt.put("mpassword", "testpassword");
@@ -167,14 +168,39 @@ public class DeviceConfigActivity extends AppCompatActivity {
         }
     }
 
+    private void confirmResetConfiguration() {
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.reset_configuration_title)
+                .setMessage(R.string.reset_configuration_message)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.reset_configuration, (d, w) -> sendResetConfiguration())
+                .show();
+    }
+
+    private void sendResetConfiguration() {
+        try {
+            // Device restores factory settings and reboots by itself; no separate reboot needed.
+            JSONObject cfg = new JSONObject();
+            cfg.put("msg", "clrConfig");
+            sendConfig(cfg, "Factory reset sent");
+        } catch (Exception e) {
+            Toast.makeText(this, "Build reset JSON failed", Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private void sendConfig(JSONObject cfg, String successToast) {
         if (device == null || !device.isConnected()) {
             Toast.makeText(this, "Device disconnected", Toast.LENGTH_SHORT).show();
             return;
         }
+        final String msgType = cfg.optString("msg");
+        final boolean closesPage = "reboot".equals(msgType) || "clrConfig".equals(msgType);
         showProgress("Sending…");
         device.startConfig(cfg, (ok, data, error) -> runOnUiThread(() -> {
             hideProgress();
+            if (isFinishing()) {
+                return;
+            }
             if (!ok || data == null) {
                 Toast.makeText(this, "Command failed", Toast.LENGTH_LONG).show();
                 return;
@@ -183,6 +209,15 @@ public class DeviceConfigActivity extends AppCompatActivity {
                 JSONObject rsp = new JSONObject(new String(data, StandardCharsets.UTF_8));
                 if (rsp.optInt("code", -1) != 0) {
                     Toast.makeText(this, "Error code=" + rsp.optInt("code"), Toast.LENGTH_LONG).show();
+                    return;
+                }
+                // reboot / clrConfig both end the BLE session; leave this page.
+                if (closesPage) {
+                    int toastRes = "clrConfig".equals(msgType)
+                            ? R.string.reset_sent_closing
+                            : R.string.reboot_sent_closing;
+                    Toast.makeText(this, toastRes, Toast.LENGTH_SHORT).show();
+                    finishAfterReboot();
                     return;
                 }
                 if (rsp.optInt("need_reboot", 0) == 1) {
@@ -198,6 +233,19 @@ public class DeviceConfigActivity extends AppCompatActivity {
                 Toast.makeText(this, "Invalid response", Toast.LENGTH_LONG).show();
             }
         }));
+    }
+
+    /** Disconnect and leave config UI; gateway will drop BLE while rebooting. */
+    private void finishAfterReboot() {
+        try {
+            if (device != null) {
+                device.disconnect();
+            }
+        } catch (Exception ignored) {
+        }
+        DemoSession.device = null;
+        DemoSession.lastGetPara = null;
+        finish();
     }
 
     private void showProgress(String msg) {

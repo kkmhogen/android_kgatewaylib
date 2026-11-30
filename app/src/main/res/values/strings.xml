@@ -25,7 +25,16 @@
     <string name="need_reboot">This change requires a reboot to take effect. Reboot now?</string>
     <string name="reboot">Reboot</string>
     <string name="later">Later</string>
+    <string name="reboot_sent_closing">Reboot command sent. Returning to device list.</string>
+    <string name="reset_configuration">Reset configuration</string>
+    <string name="reset_configuration_title">Reset configuration</string>
+    <string name="reset_configuration_message">Restore factory settings? The gateway will reboot automatically. Wi-Fi and cloud settings will be cleared.</string>
+    <string name="reset_sent_closing">Factory reset sent. Device is rebooting. Returning to device list.</string>
     <string name="empty_list">No devices yet. Tap Add device to provision a gateway.</string>
+    <string name="delete">Delete</string>
+    <string name="delete_device_title">Delete device</string>
+    <string name="delete_device_message">Remove this device from the local list? This does not change the gateway itself.</string>
+    <string name="device_deleted">Device removed</string>
     <string-array name="network_types">
         <item>Wi-Fi</item>
         <item>Ethernet</item>

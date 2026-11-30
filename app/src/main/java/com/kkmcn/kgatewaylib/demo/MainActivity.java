@@ -12,20 +12,22 @@ import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
+import android.graphics.Canvas;
 import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.BaseAdapter;
 import android.widget.EditText;
-import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.view.WindowCompat;
+import androidx.recyclerview.widget.ItemTouchHelper;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
 
 import com.kkmcn.kgatewaylib.KGConnState;
 import com.kkmcn.kgatewaylib.KGErrorCode;
@@ -46,8 +48,9 @@ public class MainActivity extends AppCompatActivity implements KGatewayMgr.KGate
     private static final long SCAN_MS = 4_000L;
 
     private DeviceStore store;
-    private List<DeviceRecord> devices = new ArrayList<>();
+    private final List<DeviceRecord> devices = new ArrayList<>();
     private DeviceListAdapter adapter;
+    private RecyclerView deviceList;
     private TextView emptyView;
     private KGatewayMgr mgr;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -81,14 +84,15 @@ public class MainActivity extends AppCompatActivity implements KGatewayMgr.KGate
         setTitle(R.string.app_name);
 
         store = new DeviceStore(this);
-        devices = store.loadAll();
+        devices.clear();
+        devices.addAll(store.loadAll());
 
-        ListView listView = findViewById(R.id.device_list);
+        deviceList = findViewById(R.id.device_list);
         emptyView = findViewById(R.id.empty_view);
         adapter = new DeviceListAdapter();
-        listView.setAdapter(adapter);
-        listView.setEmptyView(emptyView);
-        listView.setOnItemClickListener((parent, view, position, id) -> onDeviceClicked(devices.get(position)));
+        deviceList.setLayoutManager(new LinearLayoutManager(this));
+        deviceList.setAdapter(adapter);
+        attachSwipeToDelete();
 
         mgr = KGatewayMgr.sharedBeaconManager(this);
         if (mgr != null) {
@@ -104,7 +108,8 @@ public class MainActivity extends AppCompatActivity implements KGatewayMgr.KGate
     @Override
     protected void onResume() {
         super.onResume();
-        devices = store.loadAll();
+        devices.clear();
+        devices.addAll(store.loadAll());
         adapter.notifyDataSetChanged();
         refreshEmpty();
         if (mgr != null) {
@@ -407,34 +412,114 @@ public class MainActivity extends AppCompatActivity implements KGatewayMgr.KGate
     }
 
     private void refreshEmpty() {
-        emptyView.setVisibility(devices.isEmpty() ? View.VISIBLE : View.GONE);
+        boolean empty = devices.isEmpty();
+        emptyView.setVisibility(empty ? View.VISIBLE : View.GONE);
+        deviceList.setVisibility(empty ? View.GONE : View.VISIBLE);
     }
 
-    private class DeviceListAdapter extends BaseAdapter {
-        @Override
-        public int getCount() {
-            return devices.size();
-        }
-
-        @Override
-        public Object getItem(int position) {
-            return devices.get(position);
-        }
-
-        @Override
-        public long getItemId(int position) {
-            return position;
-        }
-
-        @Override
-        public View getView(int position, View convertView, ViewGroup parent) {
-            if (convertView == null) {
-                convertView = LayoutInflater.from(MainActivity.this)
-                        .inflate(R.layout.item_device, parent, false);
+    private void attachSwipeToDelete() {
+        ItemTouchHelper.SimpleCallback callback = new ItemTouchHelper.SimpleCallback(0, ItemTouchHelper.LEFT) {
+            @Override
+            public boolean onMove(@NonNull RecyclerView recyclerView,
+                                  @NonNull RecyclerView.ViewHolder viewHolder,
+                                  @NonNull RecyclerView.ViewHolder target) {
+                return false;
             }
+
+            @Override
+            public void onSwiped(@NonNull RecyclerView.ViewHolder viewHolder, int direction) {
+                int position = viewHolder.getBindingAdapterPosition();
+                if (position == RecyclerView.NO_POSITION || position >= devices.size()) {
+                    return;
+                }
+                // Keep row visible while confirm dialog is up; restore if cancelled.
+                adapter.notifyItemChanged(position);
+                confirmDeleteDevice(position);
+            }
+
+            @Override
+            public void onChildDraw(@NonNull Canvas c,
+                                    @NonNull RecyclerView recyclerView,
+                                    @NonNull RecyclerView.ViewHolder viewHolder,
+                                    float dX, float dY,
+                                    int actionState, boolean isCurrentlyActive) {
+                View foreground = viewHolder.itemView.findViewById(R.id.item_foreground);
+                View deleteBtn = viewHolder.itemView.findViewById(R.id.btn_delete);
+                if (foreground == null) {
+                    super.onChildDraw(c, recyclerView, viewHolder, dX, dY, actionState, isCurrentlyActive);
+                    return;
+                }
+                // Only slide the foreground; keep the red Delete strip fixed underneath.
+                float minDx = deleteBtn != null ? -Math.max(deleteBtn.getWidth(), 1) : dX;
+                float clampedDx = Math.max(dX, minDx);
+                if (deleteBtn != null) {
+                    deleteBtn.setVisibility(clampedDx < -8f ? View.VISIBLE : View.INVISIBLE);
+                }
+                getDefaultUIUtil().onDraw(c, recyclerView, foreground, clampedDx, dY,
+                        actionState, isCurrentlyActive);
+            }
+
+            @Override
+            public void clearView(@NonNull RecyclerView recyclerView,
+                                  @NonNull RecyclerView.ViewHolder viewHolder) {
+                View foreground = viewHolder.itemView.findViewById(R.id.item_foreground);
+                if (foreground != null) {
+                    getDefaultUIUtil().clearView(foreground);
+                }
+                View deleteBtn = viewHolder.itemView.findViewById(R.id.btn_delete);
+                if (deleteBtn != null) {
+                    deleteBtn.setVisibility(View.INVISIBLE);
+                }
+            }
+
+            @Override
+            public float getSwipeThreshold(@NonNull RecyclerView.ViewHolder viewHolder) {
+                return 0.45f;
+            }
+        };
+        new ItemTouchHelper(callback).attachToRecyclerView(deviceList);
+    }
+
+    private void confirmDeleteDevice(int position) {
+        if (position < 0 || position >= devices.size()) {
+            return;
+        }
+        DeviceRecord record = devices.get(position);
+        String title = TextUtils.isEmpty(record.name) ? record.wifiMac : record.name;
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.delete_device_title)
+                .setMessage(getString(R.string.delete_device_message) + "\n\n" + title)
+                .setNegativeButton(R.string.cancel, (d, w) -> adapter.notifyItemChanged(position))
+                .setPositiveButton(R.string.delete, (d, w) -> deleteDeviceAt(position))
+                .setOnCancelListener(d -> adapter.notifyItemChanged(position))
+                .show();
+    }
+
+    private void deleteDeviceAt(int position) {
+        if (position < 0 || position >= devices.size()) {
+            return;
+        }
+        DeviceRecord record = devices.remove(position);
+        store.removeByWifiMac(record.wifiMac);
+        adapter.notifyItemRemoved(position);
+        refreshEmpty();
+        Toast.makeText(this, R.string.device_deleted, Toast.LENGTH_SHORT).show();
+    }
+
+    private class DeviceListAdapter extends RecyclerView.Adapter<DeviceListAdapter.Holder> {
+        @NonNull
+        @Override
+        public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            View view = LayoutInflater.from(parent.getContext())
+                    .inflate(R.layout.item_device, parent, false);
+            return new Holder(view);
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull Holder holder, int position) {
             DeviceRecord r = devices.get(position);
-            TextView nameView = convertView.findViewById(R.id.txt_name);
-            TextView detailView = convertView.findViewById(R.id.txt_detail);
+            holder.foreground.setTranslationX(0f);
+            holder.deleteBtn.setVisibility(View.INVISIBLE);
 
             String title = TextUtils.isEmpty(r.name) ? r.wifiMac : r.name;
             if (r.bleConfigurable) {
@@ -442,15 +527,47 @@ public class MainActivity extends AppCompatActivity implements KGatewayMgr.KGate
                 SpannableString ss = new SpannableString(title + suffix);
                 ss.setSpan(new ForegroundColorSpan(getResources().getColor(R.color.ble_configurable_green)),
                         title.length(), title.length() + suffix.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                nameView.setText(ss);
+                holder.nameView.setText(ss);
             } else {
-                nameView.setText(title);
-                nameView.setTextColor(Color.BLACK);
+                holder.nameView.setText(title);
+                holder.nameView.setTextColor(Color.BLACK);
             }
-            detailView.setText("BLE: " + nullToDash(r.bleMac)
+            holder.detailView.setText("BLE: " + nullToDash(r.bleMac)
                     + "\nWi-Fi MAC: " + nullToDash(r.wifiMac)
                     + "\nIP: " + nullToDash(r.ipAddress));
-            return convertView;
+
+            holder.foreground.setOnClickListener(v -> {
+                int pos = holder.getBindingAdapterPosition();
+                if (pos != RecyclerView.NO_POSITION) {
+                    onDeviceClicked(devices.get(pos));
+                }
+            });
+            holder.deleteBtn.setOnClickListener(v -> {
+                int pos = holder.getBindingAdapterPosition();
+                if (pos != RecyclerView.NO_POSITION) {
+                    confirmDeleteDevice(pos);
+                }
+            });
+        }
+
+        @Override
+        public int getItemCount() {
+            return devices.size();
+        }
+
+        class Holder extends RecyclerView.ViewHolder {
+            final View foreground;
+            final TextView deleteBtn;
+            final TextView nameView;
+            final TextView detailView;
+
+            Holder(@NonNull View itemView) {
+                super(itemView);
+                foreground = itemView.findViewById(R.id.item_foreground);
+                deleteBtn = itemView.findViewById(R.id.btn_delete);
+                nameView = itemView.findViewById(R.id.txt_name);
+                detailView = itemView.findViewById(R.id.txt_detail);
+            }
         }
     }
 

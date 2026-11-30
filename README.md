@@ -164,6 +164,7 @@ The `app` module shows:
 1. **Main** – saved device list, periodic BLE presence scan  
 2. **Add device** – Wi-Fi / Ethernet provisioning for unconfigured gateways (`IP = 0.0.0.0`)  
 3. **Device configuration** – MQTT / HTTP / certificate / reboot / OTA URL samples  
+4. For the complete KGateway JSON parameter configuration command set, please contact our sales team  
 
 UI language is English.
 

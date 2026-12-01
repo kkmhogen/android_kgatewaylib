@@ -14,6 +14,7 @@ import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ListView;
+import android.widget.ProgressBar;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -43,6 +44,7 @@ public class AddDeviceActivity extends AppCompatActivity implements KGatewayMgr.
     private View layoutWifiPassword;
     private EditText editWifiPassword;
     private Button btnScan;
+    private ProgressBar scanProgress;
     private KGatewayMgr mgr;
     private DeviceStore store;
     private final Map<String, KGatewayDevice> found = new LinkedHashMap<>();
@@ -70,6 +72,7 @@ public class AddDeviceActivity extends AppCompatActivity implements KGatewayMgr.
         editSsid.setText("WiFi_2G_Test");
         editWifiPassword.setText("741852963");
         btnScan = findViewById(R.id.btn_scan);
+        scanProgress = findViewById(R.id.scan_progress);
         ListView scanList = findViewById(R.id.scan_list);
 
         ArrayAdapter<CharSequence> netAdapter = ArrayAdapter.createFromResource(
@@ -140,19 +143,26 @@ public class AddDeviceActivity extends AppCompatActivity implements KGatewayMgr.
         }
         mgr.delegate = this;
         mgr.startScanning(null, -100);
-        scanning = true;
-        btnScan.setText(R.string.stop_ble_scan);
+        setScanning(true);
     }
 
     private void stopScan() {
         if (mgr != null) {
             mgr.stopScanning();
         }
-        scanning = false;
-        btnScan.setText(R.string.start_ble_scan);
+        setScanning(false);
+    }
+
+    private void setScanning(boolean active) {
+        scanning = active;
+        btnScan.setText(active ? R.string.stop_ble_scan : R.string.start_ble_scan);
+        if (scanProgress != null) {
+            scanProgress.setVisibility(active ? View.VISIBLE : View.GONE);
+        }
     }
 
     private void promptPasswordAndConnect(KGatewayDevice device) {
+        // Match iOS: stop scan + spinner as soon as a device is selected for connect.
         stopScan();
         EditText input = new EditText(this);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -174,6 +184,7 @@ public class AddDeviceActivity extends AppCompatActivity implements KGatewayMgr.
     }
 
     private void connectAndProvision(KGatewayDevice device, String password) {
+        stopScan();
         showProgress(getString(R.string.connecting));
         device.setLocalPassword(password);
         device.connectEnhanced(20, (beacon, state, reason) -> runOnUiThread(() -> {

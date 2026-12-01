@@ -51,11 +51,28 @@
                 android:paddingEnd="4dp" />
         </com.google.android.material.textfield.TextInputLayout>
 
-        <Button
-            android:id="@+id/btn_scan"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="48dp"
-            android:text="@string/start_ble_scan" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ProgressBar
+                android:id="@+id/scan_progress"
+                style="?android:attr/progressBarStyle"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_marginEnd="8dp"
+                android:indeterminate="true"
+                android:visibility="gone" />
+
+            <Button
+                android:id="@+id/btn_scan"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:text="@string/start_ble_scan" />
+        </LinearLayout>
     </LinearLayout>
 
     <TextView
